@@ -5,6 +5,7 @@ import {
 	useTransition,
 	useDeferredValue,
 	useOptimistic,
+	useRef,
 } from 'react';
 import type { FC } from 'react';
 import Board from './components/Board';
@@ -19,6 +20,8 @@ type Difficulty = 'easy' | 'medium' | 'hard';
 const INITIAL_SNAKE: Coord[] = [[5, 5]]; // Starting position of the snake
 const INITIAL_DIRECTION: Coord = [0, 1]; // Initial direction: moving right
 const CELL_SIZE = 30; // Size of each cell in pixels
+const GAME_STATE_KEY = 'snakeGameState'; // LocalStorage key for game state
+const CACHE_DEBOUNCE_MS = 500; // Debounce time for caching (500ms)
 
 // Game speed settings for different difficulty levels (in milliseconds)
 const DIFFICULTY_SPEEDS = {
@@ -26,6 +29,18 @@ const DIFFICULTY_SPEEDS = {
 	medium: 150,
 	hard: 100,
 };
+
+// Interface for saved game state
+interface SavedGameState {
+	snake: Coord[];
+	direction: Coord;
+	food: Coord;
+	score: number;
+	difficulty: Difficulty;
+	rows: number;
+	cols: number;
+	timestamp: number;
+}
 
 const App: FC = () => {
 	// Window size state for responsive grid
@@ -56,6 +71,30 @@ const App: FC = () => {
 	const [gameOver, setGameOver] = useState<boolean>(false);
 	const [isPaused, setIsPaused] = useState<boolean>(false);
 
+	// Refs for debounced caching
+	const cacheTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+	const pendingStateRef = useRef<SavedGameState | null>(null);
+
+	// Function to check if there's a saved game
+	const getSavedGame = useCallback((): SavedGameState | null => {
+		try {
+			const saved = localStorage.getItem(GAME_STATE_KEY);
+			if (saved) {
+				return JSON.parse(saved);
+			}
+		} catch (e) {
+			console.error('Failed to load saved game:', e);
+		}
+		return null;
+	}, []);
+
+	// Check for saved game on mount
+	const [hasSavedGame, setHasSavedGame] = useState(false);
+	useEffect(() => {
+		const saved = getSavedGame();
+		setHasSavedGame(!!saved);
+	}, [getSavedGame]);
+
 	// High score state with optimistic updates
 	const [highScore] = useState(() => {
 		const saved = localStorage.getItem('snakeHighScore');
@@ -65,6 +104,63 @@ const App: FC = () => {
 		highScore,
 		(state, newScore: number) => Math.max(state, newScore)
 	);
+
+	// Debounced function to save game state to localStorage
+	const saveGameState = useCallback((state: SavedGameState) => {
+		// Update pending state
+		pendingStateRef.current = state;
+
+		// Clear existing timeout
+		if (cacheTimeoutRef.current) {
+			clearTimeout(cacheTimeoutRef.current);
+		}
+
+		// Set new timeout for debounced save
+		cacheTimeoutRef.current = setTimeout(() => {
+			if (pendingStateRef.current) {
+				try {
+					localStorage.setItem(GAME_STATE_KEY, JSON.stringify(pendingStateRef.current));
+					setHasSavedGame(true);
+				} catch (e) {
+					console.error('Failed to save game state:', e);
+				}
+				pendingStateRef.current = null;
+			}
+		}, CACHE_DEBOUNCE_MS);
+	}, []);
+
+	// Function to clear saved game
+	const clearSavedGame = useCallback(() => {
+		try {
+			localStorage.removeItem(GAME_STATE_KEY);
+			setHasSavedGame(false);
+		} catch (e) {
+			console.error('Failed to clear saved game:', e);
+		}
+		// Clear any pending cache operations
+		if (cacheTimeoutRef.current) {
+			clearTimeout(cacheTimeoutRef.current);
+			cacheTimeoutRef.current = null;
+		}
+		pendingStateRef.current = null;
+	}, []);
+
+	// Function to restore saved game
+	const restoreSavedGame = useCallback(() => {
+		const saved = getSavedGame();
+		if (saved) {
+			startTransition(() => {
+				setDifficulty(saved.difficulty);
+				setSnake(saved.snake);
+				setDirection(saved.direction);
+				setFood(saved.food);
+				setScore(saved.score);
+				setGameStarted(true);
+				setGameOver(false);
+				setIsPaused(true); // Auto-pause when restoring
+			});
+		}
+	}, [getSavedGame]);
 
 	// Deferred values for smooth rendering
 	const deferredScore = useDeferredValue(score);
@@ -86,10 +182,12 @@ const App: FC = () => {
 	// Handle keyboard input with transition
 	const handleKeyDown = useCallback(
 		(e: KeyboardEvent) => {
-			if (e.key === 'p' || e.key === 'P') {
-				startTransition(() => {
-					setIsPaused(prev => !prev);
-				});
+			if (e.key === 'p' || e.key === 'P' || e.key === ' ') {
+				if (!gameOver) {
+					startTransition(() => {
+						setIsPaused(prev => !prev);
+					});
+				}
 				return;
 			}
 
@@ -112,11 +210,12 @@ const App: FC = () => {
 				}
 			});
 		},
-		[direction, isPaused]
+		[direction, isPaused, gameOver]
 	);
 
 	// Reset game state with transition
-	const resetGame = () => {
+	const resetGame = useCallback(() => {
+		clearSavedGame();
 		startTransition(() => {
 			setSnake([[Math.floor(rows / 2), Math.floor(cols / 2)]]);
 			setDirection(INITIAL_DIRECTION);
@@ -125,16 +224,31 @@ const App: FC = () => {
 			setGameOver(false);
 			setIsPaused(false);
 		});
-	};
+	}, [rows, cols, getRandomFood, clearSavedGame]);
 
 	// Start new game with selected difficulty
-	const startGame = (selectedDifficulty: Difficulty) => {
+	const startGame = useCallback((selectedDifficulty: Difficulty) => {
+		clearSavedGame();
 		startTransition(() => {
 			setDifficulty(selectedDifficulty);
 			setGameStarted(true);
-			resetGame();
+			setSnake([[Math.floor(rows / 2), Math.floor(cols / 2)]]);
+			setDirection(INITIAL_DIRECTION);
+			setFood(getRandomFood());
+			setScore(0);
+			setGameOver(false);
+			setIsPaused(false);
 		});
-	};
+	}, [rows, cols, getRandomFood, clearSavedGame]);
+
+	// Toggle pause state
+	const togglePause = useCallback(() => {
+		if (!gameOver) {
+			startTransition(() => {
+				setIsPaused(prev => !prev);
+			});
+		}
+	}, [gameOver]);
 
 	// Add keyboard event listener
 	useEffect(() => {
@@ -169,20 +283,37 @@ const App: FC = () => {
 							localStorage.setItem('snakeHighScore', score.toString());
 						}
 					});
+					clearSavedGame();
 					return prev;
 				}
 
 				const newSnake = [newHead, ...prev];
 				const ateFood = newHead[0] === food[0] && newHead[1] === food[1];
+				let newFood = food;
+				let newScore = score;
 
 				if (ateFood) {
+					newFood = getRandomFood();
+					newScore = score + 1;
 					startTransition(() => {
-						setFood(getRandomFood());
-						setScore(prev => prev + 1);
+						setFood(newFood);
+						setScore(newScore);
 					});
 				} else {
 					newSnake.pop();
 				}
+
+				// Save game state with debounce
+				saveGameState({
+					snake: newSnake,
+					direction: direction,
+					food: newFood,
+					score: newScore,
+					difficulty: difficulty,
+					rows: rows,
+					cols: cols,
+					timestamp: Date.now(),
+				});
 
 				return newSnake;
 			});
@@ -201,11 +332,20 @@ const App: FC = () => {
 		highScore,
 		isPaused,
 		updateOptimisticScore,
+		saveGameState,
+		clearSavedGame,
 	]);
 
 	// Show game menu if game hasn't started
 	if (!gameStarted) {
-		return <GameMenu onStartGame={startGame} highScore={optimisticScore} />;
+		return (
+			<GameMenu
+				onStartGame={startGame}
+				onContinueGame={restoreSavedGame}
+				hasSavedGame={hasSavedGame}
+				highScore={optimisticScore}
+			/>
+		);
 	}
 
 	// Main game render
@@ -219,8 +359,16 @@ const App: FC = () => {
 						High Score: {optimisticScore}
 					</div>
 					<div className='difficulty-display'>Difficulty: {difficulty}</div>
+					{!gameOver && (
+						<button
+							className='pause-btn'
+							onClick={togglePause}
+							disabled={isPending}
+						>
+							{isPaused ? '▶ Resume' : '⏸ Pause'}
+						</button>
+					)}
 				</div>
-				{isPaused && <div className='pause-overlay'>PAUSED</div>}
 				{isPending && <div className='loading-indicator'>Loading...</div>}
 			</div>
 
@@ -234,12 +382,27 @@ const App: FC = () => {
 					</div>
 				</div>
 			) : (
-				<Board
-					rows={rows}
-					cols={cols}
-					snake={deferredSnake}
-					food={deferredFood}
-				/>
+				<>
+					<Board
+						rows={rows}
+						cols={cols}
+						snake={deferredSnake}
+						food={deferredFood}
+					/>
+					{isPaused && (
+						<div className='pause-overlay'>
+							<div className='pause-content'>
+								<h3>PAUSED</h3>
+								<p>Press P or Space to resume</p>
+								<div className='pause-buttons'>
+									<button onClick={togglePause}>Resume</button>
+									<button onClick={resetGame}>Restart</button>
+									<button onClick={() => setGameStarted(false)}>Main Menu</button>
+								</div>
+							</div>
+						</div>
+					)}
+				</>
 			)}
 		</div>
 	);

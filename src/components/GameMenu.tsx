@@ -4,10 +4,12 @@ import './GameMenu.css';
 // Props interface for the GameMenu component
 interface GameMenuProps {
 	onStartGame: (difficulty: 'easy' | 'medium' | 'hard') => void; // Callback to start game with selected difficulty
+	onContinueGame?: () => void; // Callback to continue saved game
+	hasSavedGame: boolean; // Whether there is a saved game to continue
 	highScore: number; // Current high score to display
 }
 
-const GameMenu: React.FC<GameMenuProps> = ({ onStartGame, highScore }) => {
+const GameMenu: React.FC<GameMenuProps> = ({ onStartGame, onContinueGame, hasSavedGame, highScore }) => {
 	// Use transition for smooth state updates
 	const [isPending, startTransition] = useTransition();
 
@@ -21,15 +23,41 @@ const GameMenu: React.FC<GameMenuProps> = ({ onStartGame, highScore }) => {
 		});
 	};
 
+	// Handle continue game with transition
+	const handleContinueGame = () => {
+		if (onContinueGame) {
+			startTransition(() => {
+				onContinueGame();
+			});
+		}
+	};
+
 	return (
 		<div className='game-menu'>
 			{/* Game title */}
 			<h1>Snake Game 🐍</h1>
 
 			<div className='menu-content'>
+				{/* Continue Game section */}
+				{hasSavedGame && (
+					<div className='continue-section'>
+						<h2>Continue Game</h2>
+						<div className='continue-buttons'>
+							<button
+								onClick={handleContinueGame}
+								className='continue-btn'
+								disabled={isPending}
+							>
+								Continue Last Game
+								<span className='continue-info'>Resume where you left off</span>
+							</button>
+						</div>
+					</div>
+				)}
+
 				{/* Difficulty selection section */}
 				<div className='difficulty-section'>
-					<h2>Select Difficulty</h2>
+					<h2>{hasSavedGame ? 'Or Start New Game' : 'Select Difficulty'}</h2>
 					<div className='difficulty-buttons'>
 						{/* Easy difficulty button */}
 						<button

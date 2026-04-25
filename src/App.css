@@ -83,18 +83,89 @@
 	color: #2c3e50;
 }
 
+.pause-btn {
+	padding: 0.5rem 1rem;
+	border: none;
+	border-radius: 6px;
+	font-size: 1rem;
+	font-weight: bold;
+	cursor: pointer;
+	background: #3498db;
+	color: white;
+	transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.pause-btn:hover:not(:disabled) {
+	transform: translateY(-2px);
+	box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+}
+
+.pause-btn:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
 .pause-overlay {
 	position: fixed;
 	top: 50%;
 	left: 50%;
 	transform: translate(-50%, -50%);
-	background: rgba(0, 0, 0, 0.8);
+	background: rgba(0, 0, 0, 0.85);
 	color: white;
-	padding: 2rem 4rem;
-	border-radius: 8px;
-	font-size: 2rem;
-	font-weight: bold;
+	padding: 2rem 3rem;
+	border-radius: 12px;
 	z-index: 1000;
+	text-align: center;
+	box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.pause-content h3 {
+	font-size: 2.5rem;
+	margin-bottom: 0.5rem;
+	color: #f1c40f;
+}
+
+.pause-content p {
+	font-size: 1rem;
+	color: #bdc3c7;
+	margin-bottom: 1.5rem;
+}
+
+.pause-buttons {
+	display: flex;
+	gap: 1rem;
+	justify-content: center;
+	flex-wrap: wrap;
+}
+
+.pause-buttons button {
+	padding: 0.8rem 1.5rem;
+	border: none;
+	border-radius: 6px;
+	font-size: 1rem;
+	font-weight: bold;
+	cursor: pointer;
+	transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.pause-buttons button:hover {
+	transform: translateY(-2px);
+	box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+}
+
+.pause-buttons button:first-child {
+	background: #4caf50;
+	color: white;
+}
+
+.pause-buttons button:nth-child(2) {
+	background: #ffc107;
+	color: #2c3e50;
+}
+
+.pause-buttons button:last-child {
+	background: #6c757d;
+	color: white;
 }
 
 .game-over {
