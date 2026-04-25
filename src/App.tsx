@@ -86,34 +86,30 @@ const App: FC = () => {
 		return () => window.removeEventListener('resize', handleResize);
 	}, []);
 
-	// Handle keyboard input with transition
+	// Handle keyboard input - immediate response for game controls
 	const handleKeyDown = useCallback(
 		(e: KeyboardEvent) => {
 			if (e.key === 'p' || e.key === 'P') {
-				startTransition(() => {
-					setIsPaused(prev => !prev);
-				});
+				setIsPaused(prev => !prev);
 				return;
 			}
 
 			if (isPaused) return;
 
-			startTransition(() => {
-				switch (e.key) {
-					case 'ArrowUp':
-						if (direction[0] === 0) setDirection([-1, 0]);
-						break;
-					case 'ArrowDown':
-						if (direction[0] === 0) setDirection([1, 0]);
-						break;
-					case 'ArrowLeft':
-						if (direction[1] === 0) setDirection([0, -1]);
-						break;
-					case 'ArrowRight':
-						if (direction[1] === 0) setDirection([0, 1]);
-						break;
-				}
-			});
+			switch (e.key) {
+				case 'ArrowUp':
+					if (direction[0] === 0) setDirection([-1, 0]);
+					break;
+				case 'ArrowDown':
+					if (direction[0] === 0) setDirection([1, 0]);
+					break;
+				case 'ArrowLeft':
+					if (direction[1] === 0) setDirection([0, -1]);
+					break;
+				case 'ArrowRight':
+					if (direction[1] === 0) setDirection([0, 1]);
+					break;
+			}
 		},
 		[direction, isPaused]
 	);

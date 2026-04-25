@@ -2,7 +2,6 @@ import React, {
 	useEffect,
 	useState,
 	useDeferredValue,
-	useTransition,
 	useMemo,
 	memo,
 } from 'react';
@@ -47,10 +46,9 @@ const Cell = memo(function Cell({
 });
 
 const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
-	// State for particle effects with transitions
+	// State for particle effects
 	const [particles, setParticles] = useState<Particle[]>([]);
 	const [prevFood, setPrevFood] = useState<Coord>(food);
-	const [isPending, startTransition] = useTransition();
 
 	// Deferred values for smooth rendering
 	const deferredParticles = useDeferredValue(particles);
@@ -60,26 +58,22 @@ const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
 	// Effect to create particles when food is eaten
 	useEffect(() => {
 		if (food[0] !== prevFood[0] || food[1] !== prevFood[1]) {
-			startTransition(() => {
-				// Create 8 particles with random colors
-				const newParticles = Array.from({ length: 8 }, (_, i) => ({
-					id: Date.now() + i,
-					x: prevFood[1] * 30 + 15, // Center of the cell
-					y: prevFood[0] * 30 + 15,
-					color: `hsl(${Math.random() * 360}, 100%, 50%)`, // Random HSL color
-				}));
-				setParticles(prev => [...prev, ...newParticles]);
-				setPrevFood(food);
-			});
+			// Create 8 particles with random colors
+			const newParticles = Array.from({ length: 8 }, (_, i) => ({
+				id: Date.now() + i,
+				x: prevFood[1] * 30 + 15, // Center of the cell
+				y: prevFood[0] * 30 + 15,
+				color: `hsl(${Math.random() * 360}, 100%, 50%)`, // Random HSL color
+			}));
+			setParticles(prev => [...prev, ...newParticles]);
+			setPrevFood(food);
 		}
 	}, [food, prevFood]);
 
 	// Effect to clean up particles after animation
 	useEffect(() => {
 		const timer = setInterval(() => {
-			startTransition(() => {
-				setParticles(prev => prev.filter(p => Date.now() - p.id < 600));
-			});
+			setParticles(prev => prev.filter(p => Date.now() - p.id < 600));
 		}, 100);
 		return () => clearInterval(timer);
 	}, []);
@@ -144,7 +138,6 @@ const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
 					}}
 				/>
 			))}
-			{isPending && <div className='loading-indicator'>Loading...</div>}
 		</div>
 	);
 };
