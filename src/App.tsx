@@ -226,11 +226,14 @@ const App: FC = () => {
 
 			{gameOver ? (
 				<div className='game-over'>
-					<h3>Game Over 💀</h3>
-					<p>Final Score: {deferredScore}</p>
-					<div className='game-over-buttons'>
-						<button onClick={resetGame}>Play Again</button>
-						<button onClick={() => setGameStarted(false)}>Main Menu</button>
+					<div className='game-over-content'>
+						<h3>Game Over 💀</h3>
+						<p>Final Score: {deferredScore}</p>
+						<p>High Score: {optimisticScore}</p>
+						<div className='game-over-buttons'>
+							<button onClick={resetGame}>Play Again</button>
+							<button onClick={() => setGameStarted(false)}>Main Menu</button>
+						</div>
 					</div>
 				</div>
 			) : (
