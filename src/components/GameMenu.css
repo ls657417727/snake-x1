@@ -7,6 +7,7 @@
 	box-shadow: 0 4px 6px rgba(0, 0, 0, 0.25);
 	max-height: calc(100vh - 4rem);
 	overflow-y: auto;
+	position: relative;
 }
 
 .game-menu h1 {
