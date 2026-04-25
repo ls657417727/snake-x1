@@ -7,8 +7,10 @@ import {
 	useOptimistic,
 } from 'react';
 import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import Board from './components/Board';
 import GameMenu from './components/GameMenu';
+import LanguageSwitcher from './components/LanguageSwitcher';
 import './App.css';
 
 // Type definitions
@@ -28,6 +30,7 @@ const DIFFICULTY_SPEEDS = {
 };
 
 const App: FC = () => {
+	const { t } = useTranslation();
 	// Window size state for responsive grid
 	const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 	const [windowHeight, setWindowHeight] = useState(window.innerHeight);
@@ -205,42 +208,54 @@ const App: FC = () => {
 
 	// Show game menu if game hasn't started
 	if (!gameStarted) {
-		return <GameMenu onStartGame={startGame} highScore={optimisticScore} />;
+		return (
+			<div className='app-container'>
+				<LanguageSwitcher />
+				<GameMenu onStartGame={startGame} highScore={optimisticScore} />
+			</div>
+		);
 	}
 
 	// Main game render
 	return (
-		<div className='game-container'>
-			<div className='game-header'>
-				<h2>Snake Game 🐍</h2>
-				<div className='game-info'>
-					<div className='score-display'>Score: {deferredScore}</div>
-					<div className='high-score-display'>
-						High Score: {optimisticScore}
+		<div className='app-container'>
+			<LanguageSwitcher />
+			<div className='game-container'>
+				<div className='game-header'>
+					<h2>{t('gameTitle')}</h2>
+					<div className='game-info'>
+						<div className='score-display'>
+							{t('score')}: {deferredScore}
+						</div>
+						<div className='high-score-display'>
+							{t('highScore')}: {optimisticScore}
+						</div>
+						<div className='difficulty-display'>
+							{t('difficulty')}: {t(difficulty)}
+						</div>
 					</div>
-					<div className='difficulty-display'>Difficulty: {difficulty}</div>
+					{isPaused && <div className='pause-overlay'>{t('paused')}</div>}
+					{isPending && <div className='loading-indicator'>{t('loading')}</div>}
 				</div>
-				{isPaused && <div className='pause-overlay'>PAUSED</div>}
-				{isPending && <div className='loading-indicator'>Loading...</div>}
-			</div>
 
-			{gameOver ? (
-				<div className='game-over'>
-					<h3>Game Over 💀</h3>
-					<p>Final Score: {deferredScore}</p>
-					<div className='game-over-buttons'>
-						<button onClick={resetGame}>Play Again</button>
-						<button onClick={() => setGameStarted(false)}>Main Menu</button>
+				{gameOver ? (
+					<div className='game-over'>
+						<h3>{t('gameOver')}</h3>
+						<p>{t('finalScore')}: {deferredScore}</p>
+						<div className='game-over-buttons'>
+							<button onClick={resetGame}>{t('playAgain')}</button>
+							<button onClick={() => setGameStarted(false)}>{t('mainMenu')}</button>
+						</div>
 					</div>
-				</div>
-			) : (
-				<Board
-					rows={rows}
-					cols={cols}
-					snake={deferredSnake}
-					food={deferredFood}
-				/>
-			)}
+				) : (
+					<Board
+						rows={rows}
+						cols={cols}
+						snake={deferredSnake}
+						food={deferredFood}
+					/>
+				)}
+			</div>
 		</div>
 	);
 };

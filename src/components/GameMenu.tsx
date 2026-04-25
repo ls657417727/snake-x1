@@ -1,20 +1,17 @@
-import React, { useTransition, useDeferredValue } from 'react';
+import React, { useTransition, useDeferredValue, memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import './GameMenu.css';
 
-// Props interface for the GameMenu component
 interface GameMenuProps {
-	onStartGame: (difficulty: 'easy' | 'medium' | 'hard') => void; // Callback to start game with selected difficulty
-	highScore: number; // Current high score to display
+	onStartGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
+	highScore: number;
 }
 
 const GameMenu: React.FC<GameMenuProps> = ({ onStartGame, highScore }) => {
-	// Use transition for smooth state updates
+	const { t } = useTranslation();
 	const [isPending, startTransition] = useTransition();
-
-	// Deferred value for smooth high score updates
 	const deferredHighScore = useDeferredValue(highScore);
 
-	// Handle game start with transition
 	const handleStartGame = (difficulty: 'easy' | 'medium' | 'hard') => {
 		startTransition(() => {
 			onStartGame(difficulty);
@@ -23,85 +20,73 @@ const GameMenu: React.FC<GameMenuProps> = ({ onStartGame, highScore }) => {
 
 	return (
 		<div className='game-menu'>
-			{/* Game title */}
-			<h1>Snake Game 🐍</h1>
+			<h1>{t('gameTitle')}</h1>
 
 			<div className='menu-content'>
-				{/* Difficulty selection section */}
 				<div className='difficulty-section'>
-					<h2>Select Difficulty</h2>
+					<h2>{t('selectDifficulty')}</h2>
 					<div className='difficulty-buttons'>
-						{/* Easy difficulty button */}
 						<button
 							onClick={() => handleStartGame('easy')}
 							className='difficulty-btn easy'
 							disabled={isPending}
 						>
-							Easy
-							<span className='speed-info'>200ms</span>
+							{t('easy')}
+							<span className='speed-info'>{t('speedInfo', { speed: '200' })}</span>
 						</button>
-						{/* Medium difficulty button */}
 						<button
 							onClick={() => handleStartGame('medium')}
 							className='difficulty-btn medium'
 							disabled={isPending}
 						>
-							Medium
-							<span className='speed-info'>150ms</span>
+							{t('medium')}
+							<span className='speed-info'>{t('speedInfo', { speed: '150' })}</span>
 						</button>
-						{/* Hard difficulty button */}
 						<button
 							onClick={() => handleStartGame('hard')}
 							className='difficulty-btn hard'
 							disabled={isPending}
 						>
-							Hard
-							<span className='speed-info'>100ms</span>
+							{t('hard')}
+							<span className='speed-info'>{t('speedInfo', { speed: '100' })}</span>
 						</button>
 					</div>
 				</div>
 
-				{/* Game controls section */}
 				<div className='controls-section'>
-					<h2>Controls</h2>
+					<h2>{t('controls')}</h2>
 					<div className='controls-info'>
-						{/* Up movement control */}
 						<div className='control-item'>
 							<span className='key'>↑</span>
-							<span className='description'>Move Up</span>
+							<span className='description'>{t('moveUp')}</span>
 						</div>
-						{/* Down movement control */}
 						<div className='control-item'>
 							<span className='key'>↓</span>
-							<span className='description'>Move Down</span>
+							<span className='description'>{t('moveDown')}</span>
 						</div>
-						{/* Left movement control */}
 						<div className='control-item'>
 							<span className='key'>←</span>
-							<span className='description'>Move Left</span>
+							<span className='description'>{t('moveLeft')}</span>
 						</div>
-						{/* Right movement control */}
 						<div className='control-item'>
 							<span className='key'>→</span>
-							<span className='description'>Move Right</span>
+							<span className='description'>{t('moveRight')}</span>
 						</div>
-						{/* Pause control */}
 						<div className='control-item'>
 							<span className='key'>P</span>
-							<span className='description'>Pause Game</span>
+							<span className='description'>{t('pauseGame')}</span>
 						</div>
 					</div>
 				</div>
 
-				{/* High score display section */}
 				<div className='high-score'>
-					<h2>High Score</h2>
+					<h2>{t('highScore')}</h2>
 					<div className='score'>{deferredHighScore}</div>
 				</div>
 			</div>
-			{isPending && <div className='loading-indicator'>Loading...</div>}
+			{isPending && <div className='loading-indicator'>{t('loading')}</div>}
 		</div>
 	);
 };
 
-export default GameMenu;
+export default memo(GameMenu);
