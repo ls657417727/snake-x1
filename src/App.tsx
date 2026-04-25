@@ -5,6 +5,7 @@ import {
 	useTransition,
 	useDeferredValue,
 	useOptimistic,
+	useRef,
 } from 'react';
 import type { FC } from 'react';
 import Board from './components/Board';
@@ -175,6 +176,61 @@ const App: FC = () => {
 	const [activePowerUps, setActivePowerUps] = useState<ActivePowerUp[]>([]);
 	const [powerUpParticlePosition, setPowerUpParticlePosition] = useState<Coord | null>(null);
 
+	// Refs to store latest state values for use in game loop (avoids closure issues)
+	const activePowerUpsRef = useRef<ActivePowerUp[]>([]);
+	const currentPowerUpRef = useRef<PowerUp | null>(null);
+	const foodRef = useRef<Coord>(food);
+	const scoreRef = useRef<number>(score);
+	const highScoreRef = useRef<number>(highScore);
+	const directionRef = useRef<Coord>(direction);
+	const difficultyRef = useRef<Difficulty>(difficulty);
+
+	// Update refs whenever state changes
+	useEffect(() => {
+		activePowerUpsRef.current = activePowerUps;
+	}, [activePowerUps]);
+
+	useEffect(() => {
+		currentPowerUpRef.current = currentPowerUp;
+	}, [currentPowerUp]);
+
+	useEffect(() => {
+		foodRef.current = food;
+	}, [food]);
+
+	useEffect(() => {
+		scoreRef.current = score;
+	}, [score]);
+
+	useEffect(() => {
+		highScoreRef.current = highScore;
+	}, [highScore]);
+
+	useEffect(() => {
+		directionRef.current = direction;
+	}, [direction]);
+
+	useEffect(() => {
+		difficultyRef.current = difficulty;
+	}, [difficulty]);
+
+	// Helper function to check if a power-up type is active (using ref)
+	const isPowerUpActive = (type: PowerUpType): boolean => {
+		return activePowerUpsRef.current.some(p => p.type === type);
+	};
+
+	// Helper function to get current speed (using ref)
+	const calculateCurrentSpeed = (): number => {
+		const baseSpeed = DIFFICULTY_SPEEDS[difficultyRef.current];
+		if (activePowerUpsRef.current.some(p => p.type === 'speed')) {
+			return Math.floor(baseSpeed * 0.5);
+		}
+		if (activePowerUpsRef.current.some(p => p.type === 'slow')) {
+			return Math.floor(baseSpeed * 1.5);
+		}
+		return baseSpeed;
+	};
+
 	// High score state with optimistic updates
 	const [highScore] = useState(() => {
 		const saved = localStorage.getItem('snakeHighScore');
@@ -264,26 +320,6 @@ const App: FC = () => {
 		return () => window.removeEventListener('keydown', handleKeyDown);
 	}, [handleKeyDown]);
 
-	// Calculate current game speed based on active power-ups
-	const getCurrentSpeed = useCallback(() => {
-		const baseSpeed = DIFFICULTY_SPEEDS[difficulty];
-		if (activePowerUps.some(p => p.type === 'speed')) {
-			return Math.floor(baseSpeed * 0.5); // 50% faster
-		}
-		if (activePowerUps.some(p => p.type === 'slow')) {
-			return Math.floor(baseSpeed * 1.5); // 50% slower
-		}
-		return baseSpeed;
-	}, [difficulty, activePowerUps]);
-
-	// Check if a power-up type is active
-	const hasActivePowerUp = useCallback(
-		(type: PowerUpType) => {
-			return activePowerUps.some(p => p.type === type);
-		},
-		[activePowerUps]
-	);
-
 	// Power-up generation interval
 	useEffect(() => {
 		if (gameOver || isPaused) return;
@@ -316,37 +352,52 @@ const App: FC = () => {
 
 	// Update active power-ups remaining time
 	useEffect(() => {
-		if (gameOver || isPaused) return;
+		if (gameOver || isPaused || activePowerUps.length === 0) return;
 
 		const updateInterval = setInterval(() => {
 			startTransition(() => {
-				setActivePowerUps(prev =>
-					prev
+				setActivePowerUps(prev => {
+					// Only update if there are active power-ups
+					if (prev.length === 0) return prev;
+
+					const updated = prev
 						.map(p => ({
 							...p,
 							remainingTime: Math.max(0, p.remainingTime - 100),
 						}))
-						.filter(p => p.remainingTime > 0)
-				);
+						.filter(p => p.remainingTime > 0);
+
+					// Check if anything actually changed
+					if (updated.length === prev.length) {
+						const hasChanges = updated.some((p, i) => 
+							p.remainingTime !== prev[i].remainingTime
+						);
+						if (!hasChanges) return prev;
+					}
+
+					return updated;
+				});
 			});
 		}, 100);
 
 		return () => clearInterval(updateInterval);
-	}, [gameOver, isPaused]);
+	}, [gameOver, isPaused, activePowerUps.length]);
 
 	// Main game loop with optimistic updates
 	useEffect(() => {
 		if (gameOver || isPaused) return;
 
-		const interval = setInterval(() => {
+		let timeoutId: NodeJS.Timeout;
+
+		const gameStep = () => {
 			setSnake(prev => {
 				const [headX, headY] = prev[0];
-				const [dx, dy] = direction;
+				const [dx, dy] = directionRef.current;
 				let newHeadX = headX + dx;
 				let newHeadY = headY + dy;
 
-				// Handle wall passing power-up
-				if (hasActivePowerUp('wall')) {
+				// Handle wall passing power-up (using ref)
+				if (isPowerUpActive('wall')) {
 					if (newHeadX < 0) newHeadX = rows - 1;
 					if (newHeadX >= rows) newHeadX = 0;
 					if (newHeadY < 0) newHeadY = cols - 1;
@@ -356,48 +407,50 @@ const App: FC = () => {
 				const newHead: Coord = [newHeadX, newHeadY];
 
 				const isOutOfBounds =
-					!hasActivePowerUp('invincible') &&
-					!hasActivePowerUp('wall') &&
+					!isPowerUpActive('invincible') &&
+					!isPowerUpActive('wall') &&
 					(newHead[0] < 0 ||
 						newHead[1] < 0 ||
 						newHead[0] >= rows ||
 						newHead[1] >= cols);
 				const hitsSelf =
-					!hasActivePowerUp('invincible') &&
+					!isPowerUpActive('invincible') &&
 					prev.some(([x, y]) => x === newHead[0] && y === newHead[1]);
 
 				if (isOutOfBounds || hitsSelf) {
 					startTransition(() => {
 						setGameOver(true);
-						if (score > highScore) {
-							updateOptimisticScore(score);
-							localStorage.setItem('snakeHighScore', score.toString());
+						if (scoreRef.current > highScoreRef.current) {
+							updateOptimisticScore(scoreRef.current);
+							localStorage.setItem('snakeHighScore', scoreRef.current.toString());
 						}
 					});
 					return prev;
 				}
 
 				const newSnake = [newHead, ...prev];
-				const ateFood = newHead[0] === food[0] && newHead[1] === food[1];
+				const currentFood = foodRef.current;
+				const ateFood = newHead[0] === currentFood[0] && newHead[1] === currentFood[1];
 
 				if (ateFood) {
 					startTransition(() => {
 						setFood(getRandomFood());
-						const scoreMultiplier = hasActivePowerUp('double') ? 2 : 1;
+						const scoreMultiplier = isPowerUpActive('double') ? 2 : 1;
 						setScore(prev => prev + scoreMultiplier);
 					});
 				} else {
 					newSnake.pop();
 				}
 
-				// Check power-up collision
-				if (currentPowerUp && newHead[0] === currentPowerUp.position[0] && newHead[1] === currentPowerUp.position[1]) {
+				// Check power-up collision (using ref)
+				const currentPowerUpVal = currentPowerUpRef.current;
+				if (currentPowerUpVal && newHead[0] === currentPowerUpVal.position[0] && newHead[1] === currentPowerUpVal.position[1]) {
 					startTransition(() => {
 						// Trigger particle effect
 						setPowerUpParticlePosition([...newHead]);
 						
 						// Handle instant power-ups
-						if (currentPowerUp.type === 'grow') {
+						if (currentPowerUpVal.type === 'grow') {
 							// Grow by 3 sections
 							const tail = newSnake[newSnake.length - 1];
 							for (let i = 0; i < 3; i++) {
@@ -406,17 +459,17 @@ const App: FC = () => {
 						} else {
 							// Add to active power-ups
 							const activePowerUp: ActivePowerUp = {
-								type: currentPowerUp.type,
-								icon: currentPowerUp.icon,
-								name: currentPowerUp.name,
-								description: currentPowerUp.description,
-								duration: currentPowerUp.duration,
-								remainingTime: currentPowerUp.duration,
+								type: currentPowerUpVal.type,
+								icon: currentPowerUpVal.icon,
+								name: currentPowerUpVal.name,
+								description: currentPowerUpVal.description,
+								duration: currentPowerUpVal.duration,
+								remainingTime: currentPowerUpVal.duration,
 								startTime: Date.now(),
 							};
 							setActivePowerUps(prev => {
 								// Remove existing power-up of the same type
-								const filtered = prev.filter(p => p.type !== currentPowerUp.type);
+								const filtered = prev.filter(p => p.type !== currentPowerUpVal.type);
 								return [...filtered, activePowerUp];
 							});
 						}
@@ -428,23 +481,26 @@ const App: FC = () => {
 
 				return newSnake;
 			});
-		}, getCurrentSpeed());
 
-		return () => clearInterval(interval);
+			// Schedule next step with current speed
+			timeoutId = setTimeout(gameStep, calculateCurrentSpeed());
+		};
+
+		// Start the game loop
+		timeoutId = setTimeout(gameStep, calculateCurrentSpeed());
+
+		return () => {
+			if (timeoutId) {
+				clearTimeout(timeoutId);
+			}
+		};
 	}, [
-		direction,
-		food,
 		gameOver,
+		isPaused,
 		rows,
 		cols,
 		getRandomFood,
-		score,
-		highScore,
-		isPaused,
 		updateOptimisticScore,
-		currentPowerUp,
-		hasActivePowerUp,
-		getCurrentSpeed,
 	]);
 
 	// Deferred values for smooth rendering (must be called before any conditional returns)
