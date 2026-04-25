@@ -72,7 +72,7 @@ const App: FC = () => {
 	const [isPaused, setIsPaused] = useState<boolean>(false);
 
 	// Refs for debounced caching
-	const cacheTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+	const cacheTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const pendingStateRef = useRef<SavedGameState | null>(null);
 
 	// Function to check if there's a saved game
