@@ -181,7 +181,7 @@ const App: FC = () => {
 	const currentPowerUpRef = useRef<PowerUp | null>(null);
 	const foodRef = useRef<Coord>(food);
 	const scoreRef = useRef<number>(score);
-	const highScoreRef = useRef<number>(highScore);
+	const highScoreRef = useRef<number>(0); // Initialized to 0, updated via useEffect later
 	const directionRef = useRef<Coord>(direction);
 	const difficultyRef = useRef<Difficulty>(difficulty);
 
