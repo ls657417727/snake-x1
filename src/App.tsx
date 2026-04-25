@@ -14,11 +14,23 @@ import './App.css';
 // Type definitions
 type Coord = [number, number]; // Represents a coordinate on the grid [row, col]
 type Difficulty = 'easy' | 'medium' | 'hard';
+type ObstacleType = 'stone' | 'ice' | 'blackhole';
+
+interface Obstacle {
+	id: number;
+	type: ObstacleType;
+	coords: Coord[];
+	createdAt: number;
+	duration: number;
+}
 
 // Game constants
 const INITIAL_SNAKE: Coord[] = [[5, 5]]; // Starting position of the snake
 const INITIAL_DIRECTION: Coord = [0, 1]; // Initial direction: moving right
 const CELL_SIZE = 30; // Size of each cell in pixels
+const OBSTACLE_SPAWN_INTERVAL = 20000; // 20 seconds
+const OBSTACLE_DURATION = 5000; // 5 seconds
+const ICE_SPEED_MULTIPLIER = 0.5; // Half the normal speed (faster movement)
 
 // Game speed settings for different difficulty levels (in milliseconds)
 const DIFFICULTY_SPEEDS = {
@@ -55,6 +67,8 @@ const App: FC = () => {
 	const [score, setScore] = useState<number>(0);
 	const [gameOver, setGameOver] = useState<boolean>(false);
 	const [isPaused, setIsPaused] = useState<boolean>(false);
+	const [obstacles, setObstacles] = useState<Obstacle[]>([]);
+	const [currentSpeed, setCurrentSpeed] = useState<number>(DIFFICULTY_SPEEDS.easy);
 
 	// High score state with optimistic updates
 	const [highScore] = useState(() => {
@@ -115,6 +129,95 @@ const App: FC = () => {
 		[direction, isPaused]
 	);
 
+	// Check if a coordinate is occupied by snake, food, or existing obstacles
+	const isCoordOccupied = useCallback(
+		(coord: Coord, excludeObstacleId?: number): boolean => {
+			const isSnake = snake.some(([x, y]) => x === coord[0] && y === coord[1]);
+			const isFood = food[0] === coord[0] && food[1] === coord[1];
+			const isObstacle = obstacles.some(
+				obs =>
+					obs.id !== excludeObstacleId &&
+					obs.coords.some(([x, y]) => x === coord[0] && y === coord[1])
+			);
+			return isSnake || isFood || isObstacle;
+		},
+		[snake, food, obstacles]
+	);
+
+	// Generate random obstacle
+	const generateRandomObstacle = useCallback((): Obstacle => {
+		const types: ObstacleType[] = ['stone', 'ice', 'blackhole'];
+		const type = types[Math.floor(Math.random() * types.length)];
+		let coords: Coord[] = [];
+		let attempts = 0;
+		const maxAttempts = 100;
+
+		while (attempts < maxAttempts) {
+			attempts++;
+			const startX = Math.floor(Math.random() * rows);
+			const startY = Math.floor(Math.random() * cols);
+
+			if (type === 'stone') {
+				// Single point
+				if (!isCoordOccupied([startX, startY])) {
+					coords = [[startX, startY]];
+					break;
+				}
+			} else if (type === 'ice') {
+				// 2x2 or 3x3 area
+				const size = Math.random() > 0.5 ? 2 : 3;
+				let valid = true;
+				const tempCoords: Coord[] = [];
+
+				for (let i = 0; i < size && valid; i++) {
+					for (let j = 0; j < size && valid; j++) {
+						const x = startX + i;
+						const y = startY + j;
+						if (x >= rows || y >= cols || isCoordOccupied([x, y])) {
+							valid = false;
+						} else {
+							tempCoords.push([x, y]);
+						}
+					}
+				}
+
+				if (valid) {
+					coords = tempCoords;
+					break;
+				}
+			} else if (type === 'blackhole') {
+				// 2x2 square (4 points)
+				let valid = true;
+				const tempCoords: Coord[] = [];
+
+				for (let i = 0; i < 2 && valid; i++) {
+					for (let j = 0; j < 2 && valid; j++) {
+						const x = startX + i;
+						const y = startY + j;
+						if (x >= rows || y >= cols || isCoordOccupied([x, y])) {
+							valid = false;
+						} else {
+							tempCoords.push([x, y]);
+						}
+					}
+				}
+
+				if (valid) {
+					coords = tempCoords;
+					break;
+				}
+			}
+		}
+
+		return {
+			id: Date.now() + Math.random(),
+			type,
+			coords,
+			createdAt: Date.now(),
+			duration: OBSTACLE_DURATION,
+		};
+	}, [rows, cols, isCoordOccupied]);
+
 	// Reset game state with transition
 	const resetGame = () => {
 		startTransition(() => {
@@ -124,6 +227,8 @@ const App: FC = () => {
 			setScore(0);
 			setGameOver(false);
 			setIsPaused(false);
+			setObstacles([]);
+			setCurrentSpeed(DIFFICULTY_SPEEDS[difficulty]);
 		});
 	};
 
@@ -142,51 +247,150 @@ const App: FC = () => {
 		return () => window.removeEventListener('keydown', handleKeyDown);
 	}, [handleKeyDown]);
 
-	// Main game loop with optimistic updates
+	// Obstacle spawning timer - every 20 seconds
+	useEffect(() => {
+		if (!gameStarted || gameOver || isPaused) return;
+
+		const spawnInterval = setInterval(() => {
+			startTransition(() => {
+				const newObstacle = generateRandomObstacle();
+				if (newObstacle.coords.length > 0) {
+					setObstacles(prev => [...prev, newObstacle]);
+				}
+			});
+		}, OBSTACLE_SPAWN_INTERVAL);
+
+		return () => clearInterval(spawnInterval);
+	}, [gameStarted, gameOver, isPaused, generateRandomObstacle]);
+
+	// Obstacle cleanup timer - remove expired obstacles
+	useEffect(() => {
+		if (!gameStarted) return;
+
+		const cleanupInterval = setInterval(() => {
+			startTransition(() => {
+				const now = Date.now();
+				setObstacles(prev =>
+					prev.filter(obs => now - obs.createdAt < obs.duration)
+				);
+			});
+		}, 100);
+
+		return () => clearInterval(cleanupInterval);
+	}, [gameStarted]);
+
+	// Check if snake head is on ice and update speed
+	useEffect(() => {
+		if (!gameStarted || gameOver || isPaused) return;
+
+		const snakeHead = snake[0];
+		const onIce = obstacles.some(
+			obs =>
+				obs.type === 'ice' &&
+				obs.coords.some(([x, y]) => x === snakeHead[0] && y === snakeHead[1])
+		);
+
+		const baseSpeed = DIFFICULTY_SPEEDS[difficulty];
+		const newSpeed = onIce ? baseSpeed * ICE_SPEED_MULTIPLIER : baseSpeed;
+
+		setCurrentSpeed(prevSpeed => {
+			if (newSpeed !== prevSpeed) {
+				return newSpeed;
+			}
+			return prevSpeed;
+		});
+	}, [gameStarted, gameOver, isPaused, snake, obstacles, difficulty]);
+
+	// Main game loop
 	useEffect(() => {
 		if (gameOver || isPaused) return;
 
 		const interval = setInterval(() => {
-			setSnake(prev => {
-				const [headX, headY] = prev[0];
+			setSnake(prevSnake => {
+				const [headX, headY] = prevSnake[0];
 				const [dx, dy] = direction;
-				const newHead: Coord = [headX + dx, headY + dy];
+				let newHead: Coord = [headX + dx, headY + dy];
+
+				// Check for blackhole teleportation (current head position)
+				const currentBlackhole = obstacles.find(
+					obs =>
+						obs.type === 'blackhole' &&
+						obs.coords.some(([x, y]) => x === headX && y === headY)
+				);
+
+				if (currentBlackhole) {
+					// Teleport to a random position
+					let teleportAttempts = 0;
+					const maxTeleportAttempts = 100;
+					while (teleportAttempts < maxTeleportAttempts) {
+						const randomX = Math.floor(Math.random() * rows);
+						const randomY = Math.floor(Math.random() * cols);
+						const randomPos: Coord = [randomX, randomY];
+
+						// Check if position is valid (not occupied by other obstacles, snake body, or food)
+						const isBlockedByObstacle = obstacles.some(
+							obs =>
+								obs.id !== currentBlackhole.id &&
+								obs.coords.some(([x, y]) => x === randomX && y === randomY)
+						);
+						const isBlockedBySnake = prevSnake.some(
+							([x, y]) => x === randomX && y === randomY
+						);
+						const isBlockedByFood =
+							food[0] === randomX && food[1] === randomY;
+
+						if (!isBlockedByObstacle && !isBlockedBySnake && !isBlockedByFood) {
+							newHead = randomPos;
+							break;
+						}
+						teleportAttempts++;
+					}
+				}
+
+				// Check if newHead would hit a stone obstacle
+				const hitsStone = obstacles.some(
+					obs =>
+						obs.type === 'stone' &&
+						obs.coords.some(([x, y]) => x === newHead[0] && y === newHead[1])
+				);
 
 				const isOutOfBounds =
 					newHead[0] < 0 ||
 					newHead[1] < 0 ||
 					newHead[0] >= rows ||
 					newHead[1] >= cols;
-				const hitsSelf = prev.some(
+				const hitsSelf = prevSnake.some(
 					([x, y]) => x === newHead[0] && y === newHead[1]
 				);
 
-				if (isOutOfBounds || hitsSelf) {
-					startTransition(() => {
+				if (isOutOfBounds || hitsSelf || hitsStone) {
+					// Game over - schedule state updates outside of this updater
+					setTimeout(() => {
 						setGameOver(true);
 						if (score > highScore) {
 							updateOptimisticScore(score);
 							localStorage.setItem('snakeHighScore', score.toString());
 						}
-					});
-					return prev;
+					}, 0);
+					return prevSnake;
 				}
 
-				const newSnake = [newHead, ...prev];
+				const newSnake = [newHead, ...prevSnake];
 				const ateFood = newHead[0] === food[0] && newHead[1] === food[1];
 
 				if (ateFood) {
-					startTransition(() => {
+					// Schedule food and score updates outside of this updater
+					setTimeout(() => {
 						setFood(getRandomFood());
 						setScore(prev => prev + 1);
-					});
+					}, 0);
 				} else {
 					newSnake.pop();
 				}
 
 				return newSnake;
 			});
-		}, DIFFICULTY_SPEEDS[difficulty]);
+		}, currentSpeed);
 
 		return () => clearInterval(interval);
 	}, [
@@ -196,11 +400,12 @@ const App: FC = () => {
 		rows,
 		cols,
 		getRandomFood,
-		difficulty,
 		score,
 		highScore,
 		isPaused,
 		updateOptimisticScore,
+		currentSpeed,
+		obstacles,
 	]);
 
 	// Show game menu if game hasn't started
@@ -239,6 +444,7 @@ const App: FC = () => {
 					cols={cols}
 					snake={deferredSnake}
 					food={deferredFood}
+					obstacles={obstacles}
 				/>
 			)}
 		</div>

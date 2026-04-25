@@ -9,6 +9,15 @@ import './Board.css';
 
 // Type definitions
 type Coord = [number, number]; // Represents a coordinate on the grid [row, col]
+type ObstacleType = 'stone' | 'ice' | 'blackhole';
+
+interface Obstacle {
+	id: number;
+	type: ObstacleType;
+	coords: Coord[];
+	createdAt: number;
+	duration: number;
+}
 
 // Props interface for the Board component
 interface BoardProps {
@@ -16,6 +25,7 @@ interface BoardProps {
 	cols: number; // Number of columns in the grid
 	snake: Coord[]; // Array of coordinates representing the snake's body
 	food: Coord; // Coordinate of the food
+	obstacles: Obstacle[]; // Array of obstacles on the grid
 }
 
 // Interface for particle effect
@@ -26,7 +36,7 @@ interface Particle {
 	color: string; // Color of the particle
 }
 
-const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
+const Board: React.FC<BoardProps> = ({ rows, cols, snake, food, obstacles }) => {
 	// State for particle effects with transitions
 	const [particles, setParticles] = useState<Particle[]>([]);
 	const [prevFood, setPrevFood] = useState<Coord>(food);
@@ -36,6 +46,7 @@ const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
 	const deferredParticles = useDeferredValue(particles);
 	const deferredSnake = useDeferredValue(snake);
 	const deferredFood = useDeferredValue(food);
+	const deferredObstacles = useDeferredValue(obstacles);
 
 	// Effect to create particles when food is eaten
 	useEffect(() => {
@@ -64,6 +75,16 @@ const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
 		return () => clearInterval(timer);
 	}, []);
 
+	// Get obstacle type at a specific coordinate
+	const getObstacleTypeAt = (row: number, col: number): ObstacleType | null => {
+		for (const obs of deferredObstacles) {
+			if (obs.coords.some(([x, y]) => x === row && y === col)) {
+				return obs.type;
+			}
+		}
+		return null;
+	};
+
 	// Render the game board grid
 	const renderBoard = () => {
 		const cells: JSX.Element[] = [];
@@ -75,13 +96,19 @@ const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
 				const isSnakeHead =
 					deferredSnake[0][0] === i && deferredSnake[0][1] === j;
 				const isFood = deferredFood[0] === i && deferredFood[1] === j;
+				const obstacleType = getObstacleTypeAt(i, j);
+
+				let obstacleClass = '';
+				if (obstacleType === 'stone') obstacleClass = 'obstacle-stone';
+				else if (obstacleType === 'ice') obstacleClass = 'obstacle-ice';
+				else if (obstacleType === 'blackhole') obstacleClass = 'obstacle-blackhole';
 
 				cells.push(
 					<div
 						key={`${i}-${j}`}
 						className={`cell ${isSnake ? 'snake-cell' : ''} ${
 							isSnakeHead ? 'snake-head' : ''
-						} ${isFood ? 'food-cell' : ''}`}
+						} ${isFood ? 'food-cell' : ''} ${obstacleClass}`}
 					/>
 				);
 			}
