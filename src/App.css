@@ -49,6 +49,8 @@
 	background: #f8f9fa;
 	max-width: 100vw;
 	overflow-x: hidden;
+	overflow-y: auto;
+	box-sizing: border-box;
 }
 
 .game-header {
@@ -99,15 +101,30 @@
 
 .game-over {
 	position: fixed;
-	top: 50%;
-	left: 50%;
-	transform: translate(-50%, -50%);
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.8);
+	padding: 2rem;
+	box-sizing: border-box;
+	z-index: 1000;
+	overflow-y: auto;
+}
+
+.game-over-content {
 	background: white;
 	padding: 2rem;
 	border-radius: 12px;
-	box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+	box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 	text-align: center;
-	z-index: 1000;
+	max-width: 90%;
+	max-height: 90%;
+	overflow-y: auto;
 }
 
 .game-over h3 {
@@ -151,4 +168,18 @@
 .game-over-buttons button:last-child {
 	background: #6c757d;
 	color: white;
+}
+
+.loading-indicator {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	background: rgba(0, 0, 0, 0.8);
+	color: white;
+	padding: 0.5rem 1rem;
+	border-radius: 4px;
+	font-size: 0.9rem;
+	z-index: 100;
+	pointer-events: none;
 }

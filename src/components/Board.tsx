@@ -30,7 +30,7 @@ const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
 	// State for particle effects with transitions
 	const [particles, setParticles] = useState<Particle[]>([]);
 	const [prevFood, setPrevFood] = useState<Coord>(food);
-	const [isPending, startTransition] = useTransition();
+	const [, startTransition] = useTransition();
 
 	// Deferred values for smooth rendering
 	const deferredParticles = useDeferredValue(particles);
@@ -57,9 +57,7 @@ const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
 	// Effect to clean up particles after animation
 	useEffect(() => {
 		const timer = setInterval(() => {
-			startTransition(() => {
-				setParticles(prev => prev.filter(p => Date.now() - p.id < 500));
-			});
+			setParticles(prev => prev.filter(p => Date.now() - p.id < 500));
 		}, 100);
 		return () => clearInterval(timer);
 	}, []);
@@ -117,7 +115,6 @@ const Board: React.FC<BoardProps> = ({ rows, cols, snake, food }) => {
 					}}
 				/>
 			))}
-			{isPending && <div className='loading-indicator'>Loading...</div>}
 		</div>
 	);
 };
