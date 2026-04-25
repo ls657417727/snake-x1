@@ -2,7 +2,7 @@ import {
 	useState,
 	useEffect,
 	useCallback,
-	useTransition,
+	useRef,
 	useDeferredValue,
 	useOptimistic,
 } from 'react';
@@ -12,7 +12,7 @@ import GameMenu from './components/GameMenu';
 import './App.css';
 
 // Type definitions
-type Coord = [number, number]; // Represents a coordinate on the grid [row, col]
+type Coord = [number, number];
 type Difficulty = 'easy' | 'medium' | 'hard';
 type ObstacleType = 'stone' | 'ice' | 'blackhole';
 
@@ -25,14 +25,13 @@ interface Obstacle {
 }
 
 // Game constants
-const INITIAL_SNAKE: Coord[] = [[5, 5]]; // Starting position of the snake
-const INITIAL_DIRECTION: Coord = [0, 1]; // Initial direction: moving right
-const CELL_SIZE = 30; // Size of each cell in pixels
-const OBSTACLE_SPAWN_INTERVAL = 20000; // 20 seconds
-const OBSTACLE_DURATION = 5000; // 5 seconds
-const ICE_SPEED_MULTIPLIER = 0.5; // Half the normal speed (faster movement)
+const INITIAL_SNAKE: Coord[] = [[5, 5]];
+const INITIAL_DIRECTION: Coord = [0, 1];
+const CELL_SIZE = 30;
+const OBSTACLE_SPAWN_INTERVAL = 20000;
+const OBSTACLE_DURATION = 5000;
+const ICE_SPEED_MULTIPLIER = 0.5;
 
-// Game speed settings for different difficulty levels (in milliseconds)
 const DIFFICULTY_SPEEDS = {
 	easy: 200,
 	medium: 150,
@@ -40,37 +39,23 @@ const DIFFICULTY_SPEEDS = {
 };
 
 const App: FC = () => {
-	// Window size state for responsive grid
 	const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 	const [windowHeight, setWindowHeight] = useState(window.innerHeight);
-	const [isPending, startTransition] = useTransition();
 
-	// Calculate grid dimensions based on window size
 	const maxWidth = Math.min(windowWidth - 40, 800);
 	const maxHeight = windowHeight - 200;
 	const cols = Math.floor(maxWidth / CELL_SIZE);
 	const rows = Math.floor(maxHeight / CELL_SIZE);
 
-	// Generate random food position
-	const getRandomFood = useCallback((): Coord => {
-		const x = Math.floor(Math.random() * rows);
-		const y = Math.floor(Math.random() * cols);
-		return [x, y];
-	}, [rows, cols]);
-
-	// Game state
 	const [gameStarted, setGameStarted] = useState(false);
 	const [difficulty, setDifficulty] = useState<Difficulty>('easy');
 	const [snake, setSnake] = useState<Coord[]>(INITIAL_SNAKE);
-	const [food, setFood] = useState<Coord>(getRandomFood);
-	const [direction, setDirection] = useState<Coord>(INITIAL_DIRECTION);
+	const [food, setFood] = useState<Coord>([5, 10]);
 	const [score, setScore] = useState<number>(0);
 	const [gameOver, setGameOver] = useState<boolean>(false);
 	const [isPaused, setIsPaused] = useState<boolean>(false);
 	const [obstacles, setObstacles] = useState<Obstacle[]>([]);
-	const [currentSpeed, setCurrentSpeed] = useState<number>(DIFFICULTY_SPEEDS.easy);
 
-	// High score state with optimistic updates
 	const [highScore] = useState(() => {
 		const saved = localStorage.getItem('snakeHighScore');
 		return saved ? parseInt(saved, 10) : 0;
@@ -80,91 +65,138 @@ const App: FC = () => {
 		(state, newScore: number) => Math.max(state, newScore)
 	);
 
-	// Deferred values for smooth rendering
+	const directionRef = useRef<Coord>(INITIAL_DIRECTION);
+	const nextDirectionRef = useRef<Coord>(INITIAL_DIRECTION);
+	const snakeRef = useRef<Coord[]>(INITIAL_SNAKE);
+	const foodRef = useRef<Coord>([5, 10]);
+	const scoreRef = useRef<number>(0);
+	const obstaclesRef = useRef<Obstacle[]>([]);
+	const currentSpeedRef = useRef<number>(DIFFICULTY_SPEEDS.easy);
+	const gameOverRef = useRef<boolean>(false);
+	const isPausedRef = useRef<boolean>(false);
+	const gameLoopRef = useRef<number | null>(null);
+	const rowsRef = useRef<number>(rows);
+	const colsRef = useRef<number>(cols);
+	const difficultyRef = useRef<Difficulty>('easy');
+	const highScoreRef = useRef<number>(highScore);
+
 	const deferredScore = useDeferredValue(score);
 	const deferredSnake = useDeferredValue(snake);
 	const deferredFood = useDeferredValue(food);
 
-	// Handle window resize with transition
+	useEffect(() => {
+		rowsRef.current = rows;
+		colsRef.current = cols;
+	}, [rows, cols]);
+
+	useEffect(() => {
+		difficultyRef.current = difficulty;
+	}, [difficulty]);
+
+	useEffect(() => {
+		highScoreRef.current = highScore;
+	}, [highScore]);
+
 	useEffect(() => {
 		const handleResize = () => {
-			startTransition(() => {
-				setWindowWidth(window.innerWidth);
-				setWindowHeight(window.innerHeight);
-			});
+			setWindowWidth(window.innerWidth);
+			setWindowHeight(window.innerHeight);
 		};
 		window.addEventListener('resize', handleResize);
 		return () => window.removeEventListener('resize', handleResize);
 	}, []);
 
-	// Handle keyboard input with transition
-	const handleKeyDown = useCallback(
-		(e: KeyboardEvent) => {
-			if (e.key === 'p' || e.key === 'P') {
-				startTransition(() => {
-					setIsPaused(prev => !prev);
-				});
-				return;
-			}
-
-			if (isPaused) return;
-
-			startTransition(() => {
-				switch (e.key) {
-					case 'ArrowUp':
-						if (direction[0] === 0) setDirection([-1, 0]);
-						break;
-					case 'ArrowDown':
-						if (direction[0] === 0) setDirection([1, 0]);
-						break;
-					case 'ArrowLeft':
-						if (direction[1] === 0) setDirection([0, -1]);
-						break;
-					case 'ArrowRight':
-						if (direction[1] === 0) setDirection([0, 1]);
-						break;
-				}
+	const handleKeyDown = useCallback((e: KeyboardEvent) => {
+		if (e.key === 'p' || e.key === 'P') {
+			setIsPaused(prev => {
+				isPausedRef.current = !prev;
+				return !prev;
 			});
-		},
-		[direction, isPaused]
-	);
+			return;
+		}
 
-	// Check if a coordinate is occupied by snake, food, or existing obstacles
-	const isCoordOccupied = useCallback(
-		(coord: Coord, excludeObstacleId?: number): boolean => {
-			const isSnake = snake.some(([x, y]) => x === coord[0] && y === coord[1]);
-			const isFood = food[0] === coord[0] && food[1] === coord[1];
-			const isObstacle = obstacles.some(
-				obs =>
-					obs.id !== excludeObstacleId &&
-					obs.coords.some(([x, y]) => x === coord[0] && y === coord[1])
+		if (isPausedRef.current || gameOverRef.current) return;
+
+		const [dx, dy] = nextDirectionRef.current;
+
+		switch (e.key) {
+			case 'ArrowUp':
+				if (dx === 0) nextDirectionRef.current = [-1, 0];
+				break;
+			case 'ArrowDown':
+				if (dx === 0) nextDirectionRef.current = [1, 0];
+				break;
+			case 'ArrowLeft':
+				if (dy === 0) nextDirectionRef.current = [0, -1];
+				break;
+			case 'ArrowRight':
+				if (dy === 0) nextDirectionRef.current = [0, 1];
+				break;
+		}
+	}, []);
+
+	useEffect(() => {
+		window.addEventListener('keydown', handleKeyDown);
+		return () => window.removeEventListener('keydown', handleKeyDown);
+	}, [handleKeyDown]);
+
+	const getRandomFood = useCallback((): Coord => {
+		const r = rowsRef.current;
+		const c = colsRef.current;
+		let attempts = 0;
+		const maxAttempts = 100;
+
+		while (attempts < maxAttempts) {
+			const x = Math.floor(Math.random() * r);
+			const y = Math.floor(Math.random() * c);
+
+			const isOnSnake = snakeRef.current.some(([sx, sy]) => sx === x && sy === y);
+			const isOnObstacle = obstaclesRef.current.some(obs =>
+				obs.coords.some(([ox, oy]) => ox === x && oy === y)
 			);
-			return isSnake || isFood || isObstacle;
-		},
-		[snake, food, obstacles]
-	);
 
-	// Generate random obstacle
-	const generateRandomObstacle = useCallback((): Obstacle => {
+			if (!isOnSnake && !isOnObstacle) {
+				return [x, y];
+			}
+			attempts++;
+		}
+
+		return [Math.floor(Math.random() * r), Math.floor(Math.random() * c)];
+	}, []);
+
+	const isCoordOccupied = useCallback((coord: Coord, excludeObstacleId?: number): boolean => {
+		const [x, y] = coord;
+		const isSnake = snakeRef.current.some(([sx, sy]) => sx === x && sy === y);
+		const isFood = foodRef.current[0] === x && foodRef.current[1] === y;
+		const isObstacle = obstaclesRef.current.some(
+			obs =>
+				obs.id !== excludeObstacleId &&
+				obs.coords.some(([ox, oy]) => ox === x && oy === y)
+		);
+		return isSnake || isFood || isObstacle;
+	}, []);
+
+	const generateRandomObstacle = useCallback((): Obstacle | null => {
 		const types: ObstacleType[] = ['stone', 'ice', 'blackhole'];
 		const type = types[Math.floor(Math.random() * types.length)];
+		const r = rowsRef.current;
+		const c = colsRef.current;
+
 		let coords: Coord[] = [];
 		let attempts = 0;
 		const maxAttempts = 100;
 
 		while (attempts < maxAttempts) {
 			attempts++;
-			const startX = Math.floor(Math.random() * rows);
-			const startY = Math.floor(Math.random() * cols);
+			const startX = Math.floor(Math.random() * r);
+			const startY = Math.floor(Math.random() * c);
 
 			if (type === 'stone') {
-				// Single point
 				if (!isCoordOccupied([startX, startY])) {
 					coords = [[startX, startY]];
 					break;
 				}
 			} else if (type === 'ice') {
-				// 2x2 or 3x3 area
 				const size = Math.random() > 0.5 ? 2 : 3;
 				let valid = true;
 				const tempCoords: Coord[] = [];
@@ -173,7 +205,7 @@ const App: FC = () => {
 					for (let j = 0; j < size && valid; j++) {
 						const x = startX + i;
 						const y = startY + j;
-						if (x >= rows || y >= cols || isCoordOccupied([x, y])) {
+						if (x >= r || y >= c || isCoordOccupied([x, y])) {
 							valid = false;
 						} else {
 							tempCoords.push([x, y]);
@@ -186,7 +218,6 @@ const App: FC = () => {
 					break;
 				}
 			} else if (type === 'blackhole') {
-				// 2x2 square (4 points)
 				let valid = true;
 				const tempCoords: Coord[] = [];
 
@@ -194,7 +225,7 @@ const App: FC = () => {
 					for (let j = 0; j < 2 && valid; j++) {
 						const x = startX + i;
 						const y = startY + j;
-						if (x >= rows || y >= cols || isCoordOccupied([x, y])) {
+						if (x >= r || y >= c || isCoordOccupied([x, y])) {
 							valid = false;
 						} else {
 							tempCoords.push([x, y]);
@@ -209,6 +240,8 @@ const App: FC = () => {
 			}
 		}
 
+		if (coords.length === 0) return null;
+
 		return {
 			id: Date.now() + Math.random(),
 			type,
@@ -216,204 +249,213 @@ const App: FC = () => {
 			createdAt: Date.now(),
 			duration: OBSTACLE_DURATION,
 		};
-	}, [rows, cols, isCoordOccupied]);
+	}, [isCoordOccupied]);
 
-	// Reset game state with transition
-	const resetGame = () => {
-		startTransition(() => {
-			setSnake([[Math.floor(rows / 2), Math.floor(cols / 2)]]);
-			setDirection(INITIAL_DIRECTION);
-			setFood(getRandomFood());
-			setScore(0);
-			setGameOver(false);
-			setIsPaused(false);
-			setObstacles([]);
-			setCurrentSpeed(DIFFICULTY_SPEEDS[difficulty]);
-		});
-	};
+	const runGameLoop = useCallback(() => {
+		if (gameOverRef.current || isPausedRef.current) return;
 
-	// Start new game with selected difficulty
-	const startGame = (selectedDifficulty: Difficulty) => {
-		startTransition(() => {
-			setDifficulty(selectedDifficulty);
-			setGameStarted(true);
-			resetGame();
-		});
-	};
+		const r = rowsRef.current;
+		const c = colsRef.current;
 
-	// Add keyboard event listener
-	useEffect(() => {
-		window.addEventListener('keydown', handleKeyDown);
-		return () => window.removeEventListener('keydown', handleKeyDown);
-	}, [handleKeyDown]);
+		directionRef.current = nextDirectionRef.current;
+		const [dx, dy] = directionRef.current;
 
-	// Obstacle spawning timer - every 20 seconds
-	useEffect(() => {
-		if (!gameStarted || gameOver || isPaused) return;
+		const [headX, headY] = snakeRef.current[0];
+		let newHead: Coord = [headX + dx, headY + dy];
 
-		const spawnInterval = setInterval(() => {
-			startTransition(() => {
-				const newObstacle = generateRandomObstacle();
-				if (newObstacle.coords.length > 0) {
-					setObstacles(prev => [...prev, newObstacle]);
-				}
-			});
-		}, OBSTACLE_SPAWN_INTERVAL);
+		const currentBlackhole = obstaclesRef.current.find(
+			obs =>
+				obs.type === 'blackhole' &&
+				obs.coords.some(([x, y]) => x === headX && y === headY)
+		);
 
-		return () => clearInterval(spawnInterval);
-	}, [gameStarted, gameOver, isPaused, generateRandomObstacle]);
+		if (currentBlackhole) {
+			let teleportAttempts = 0;
+			const maxTeleportAttempts = 100;
+			while (teleportAttempts < maxTeleportAttempts) {
+				const randomX = Math.floor(Math.random() * r);
+				const randomY = Math.floor(Math.random() * c);
+				const randomPos: Coord = [randomX, randomY];
 
-	// Obstacle cleanup timer - remove expired obstacles
-	useEffect(() => {
-		if (!gameStarted) return;
-
-		const cleanupInterval = setInterval(() => {
-			startTransition(() => {
-				const now = Date.now();
-				setObstacles(prev =>
-					prev.filter(obs => now - obs.createdAt < obs.duration)
+				const isBlockedByObstacle = obstaclesRef.current.some(
+					obs =>
+						obs.id !== currentBlackhole.id &&
+						obs.coords.some(([x, y]) => x === randomX && y === randomY)
 				);
-			});
-		}, 100);
+				const isBlockedBySnake = snakeRef.current.some(
+					([x, y]) => x === randomX && y === randomY
+				);
+				const isBlockedByFood =
+					foodRef.current[0] === randomX && foodRef.current[1] === randomY;
 
-		return () => clearInterval(cleanupInterval);
-	}, [gameStarted]);
+				if (!isBlockedByObstacle && !isBlockedBySnake && !isBlockedByFood) {
+					newHead = randomPos;
+					break;
+				}
+				teleportAttempts++;
+			}
+		}
 
-	// Check if snake head is on ice and update speed
-	useEffect(() => {
-		if (!gameStarted || gameOver || isPaused) return;
+		const hitsStone = obstaclesRef.current.some(
+			obs =>
+				obs.type === 'stone' &&
+				obs.coords.some(([x, y]) => x === newHead[0] && y === newHead[1])
+		);
 
-		const snakeHead = snake[0];
-		const onIce = obstacles.some(
+		const isOutOfBounds =
+			newHead[0] < 0 ||
+			newHead[1] < 0 ||
+			newHead[0] >= r ||
+			newHead[1] >= c;
+
+		const hitsSelf = snakeRef.current.some(
+			([x, y]) => x === newHead[0] && y === newHead[1]
+		);
+
+		if (isOutOfBounds || hitsSelf || hitsStone) {
+			gameOverRef.current = true;
+			setGameOver(true);
+			if (scoreRef.current > highScoreRef.current) {
+				updateOptimisticScore(scoreRef.current);
+				localStorage.setItem('snakeHighScore', scoreRef.current.toString());
+			}
+			return;
+		}
+
+		const newSnake = [newHead, ...snakeRef.current];
+		const ateFood = newHead[0] === foodRef.current[0] && newHead[1] === foodRef.current[1];
+
+		if (ateFood) {
+			scoreRef.current += 1;
+			setScore(scoreRef.current);
+			foodRef.current = getRandomFood();
+			setFood(foodRef.current);
+		} else {
+			newSnake.pop();
+		}
+
+		snakeRef.current = newSnake;
+		setSnake([...newSnake]);
+
+		const snakeHead = newSnake[0];
+		const onIce = obstaclesRef.current.some(
 			obs =>
 				obs.type === 'ice' &&
 				obs.coords.some(([x, y]) => x === snakeHead[0] && y === snakeHead[1])
 		);
 
-		const baseSpeed = DIFFICULTY_SPEEDS[difficulty];
+		const baseSpeed = DIFFICULTY_SPEEDS[difficultyRef.current];
 		const newSpeed = onIce ? baseSpeed * ICE_SPEED_MULTIPLIER : baseSpeed;
 
-		setCurrentSpeed(prevSpeed => {
-			if (newSpeed !== prevSpeed) {
-				return newSpeed;
+		if (newSpeed !== currentSpeedRef.current) {
+			currentSpeedRef.current = newSpeed;
+		}
+	}, [getRandomFood, updateOptimisticScore]);
+
+	const startGameLoop = useCallback(() => {
+		const loop = () => {
+			runGameLoop();
+			if (!gameOverRef.current) {
+				gameLoopRef.current = window.setTimeout(loop, currentSpeedRef.current);
 			}
-			return prevSpeed;
-		});
-	}, [gameStarted, gameOver, isPaused, snake, obstacles, difficulty]);
+		};
+		gameLoopRef.current = window.setTimeout(loop, currentSpeedRef.current);
+	}, [runGameLoop]);
 
-	// Main game loop
+	const stopGameLoop = useCallback(() => {
+		if (gameLoopRef.current) {
+			clearTimeout(gameLoopRef.current);
+			gameLoopRef.current = null;
+		}
+	}, []);
+
+	const resetGame = useCallback(() => {
+		stopGameLoop();
+
+		const centerX = Math.floor(rowsRef.current / 2);
+		const centerY = Math.floor(colsRef.current / 2);
+
+		directionRef.current = INITIAL_DIRECTION;
+		nextDirectionRef.current = INITIAL_DIRECTION;
+		snakeRef.current = [[centerX, centerY]];
+		scoreRef.current = 0;
+		gameOverRef.current = false;
+		isPausedRef.current = false;
+		obstaclesRef.current = [];
+		currentSpeedRef.current = DIFFICULTY_SPEEDS[difficultyRef.current];
+
+		setSnake([[centerX, centerY]]);
+		setScore(0);
+		setGameOver(false);
+		setIsPaused(false);
+		setObstacles([]);
+
+		const initialFood: Coord = [
+			Math.floor(Math.random() * rowsRef.current),
+			Math.floor(Math.random() * colsRef.current)
+		];
+		foodRef.current = initialFood;
+		setFood(initialFood);
+	}, [stopGameLoop]);
+
+	const startGame = useCallback((selectedDifficulty: Difficulty) => {
+		difficultyRef.current = selectedDifficulty;
+		currentSpeedRef.current = DIFFICULTY_SPEEDS[selectedDifficulty];
+		setDifficulty(selectedDifficulty);
+		setGameStarted(true);
+
+		setTimeout(() => {
+			resetGame();
+			startGameLoop();
+		}, 100);
+	}, [resetGame, startGameLoop]);
+
 	useEffect(() => {
-		if (gameOver || isPaused) return;
+		if (!gameStarted || gameOver || isPaused) return;
 
-		const interval = setInterval(() => {
-			setSnake(prevSnake => {
-				const [headX, headY] = prevSnake[0];
-				const [dx, dy] = direction;
-				let newHead: Coord = [headX + dx, headY + dy];
+		const spawnInterval = setInterval(() => {
+			const newObstacle = generateRandomObstacle();
+			if (newObstacle) {
+				obstaclesRef.current = [...obstaclesRef.current, newObstacle];
+				setObstacles([...obstaclesRef.current]);
+			}
+		}, OBSTACLE_SPAWN_INTERVAL);
 
-				// Check for blackhole teleportation (current head position)
-				const currentBlackhole = obstacles.find(
-					obs =>
-						obs.type === 'blackhole' &&
-						obs.coords.some(([x, y]) => x === headX && y === headY)
-				);
+		return () => clearInterval(spawnInterval);
+	}, [gameStarted, gameOver, isPaused, generateRandomObstacle]);
 
-				if (currentBlackhole) {
-					// Teleport to a random position
-					let teleportAttempts = 0;
-					const maxTeleportAttempts = 100;
-					while (teleportAttempts < maxTeleportAttempts) {
-						const randomX = Math.floor(Math.random() * rows);
-						const randomY = Math.floor(Math.random() * cols);
-						const randomPos: Coord = [randomX, randomY];
+	useEffect(() => {
+		if (!gameStarted) return;
 
-						// Check if position is valid (not occupied by other obstacles, snake body, or food)
-						const isBlockedByObstacle = obstacles.some(
-							obs =>
-								obs.id !== currentBlackhole.id &&
-								obs.coords.some(([x, y]) => x === randomX && y === randomY)
-						);
-						const isBlockedBySnake = prevSnake.some(
-							([x, y]) => x === randomX && y === randomY
-						);
-						const isBlockedByFood =
-							food[0] === randomX && food[1] === randomY;
+		const cleanupInterval = setInterval(() => {
+			const now = Date.now();
+			const filtered = obstaclesRef.current.filter(
+				obs => now - obs.createdAt < obs.duration
+			);
+			if (filtered.length !== obstaclesRef.current.length) {
+				obstaclesRef.current = filtered;
+				setObstacles([...filtered]);
+			}
+		}, 100);
 
-						if (!isBlockedByObstacle && !isBlockedBySnake && !isBlockedByFood) {
-							newHead = randomPos;
-							break;
-						}
-						teleportAttempts++;
-					}
-				}
+		return () => clearInterval(cleanupInterval);
+	}, [gameStarted]);
 
-				// Check if newHead would hit a stone obstacle
-				const hitsStone = obstacles.some(
-					obs =>
-						obs.type === 'stone' &&
-						obs.coords.some(([x, y]) => x === newHead[0] && y === newHead[1])
-				);
+	useEffect(() => {
+		if (gameStarted && !gameOver && !isPaused) {
+			stopGameLoop();
+			startGameLoop();
+		} else if (gameOver || isPaused) {
+			stopGameLoop();
+		}
 
-				const isOutOfBounds =
-					newHead[0] < 0 ||
-					newHead[1] < 0 ||
-					newHead[0] >= rows ||
-					newHead[1] >= cols;
-				const hitsSelf = prevSnake.some(
-					([x, y]) => x === newHead[0] && y === newHead[1]
-				);
+		return () => stopGameLoop();
+	}, [gameStarted, gameOver, isPaused, stopGameLoop, startGameLoop]);
 
-				if (isOutOfBounds || hitsSelf || hitsStone) {
-					// Game over - schedule state updates outside of this updater
-					setTimeout(() => {
-						setGameOver(true);
-						if (score > highScore) {
-							updateOptimisticScore(score);
-							localStorage.setItem('snakeHighScore', score.toString());
-						}
-					}, 0);
-					return prevSnake;
-				}
-
-				const newSnake = [newHead, ...prevSnake];
-				const ateFood = newHead[0] === food[0] && newHead[1] === food[1];
-
-				if (ateFood) {
-					// Schedule food and score updates outside of this updater
-					setTimeout(() => {
-						setFood(getRandomFood());
-						setScore(prev => prev + 1);
-					}, 0);
-				} else {
-					newSnake.pop();
-				}
-
-				return newSnake;
-			});
-		}, currentSpeed);
-
-		return () => clearInterval(interval);
-	}, [
-		direction,
-		food,
-		gameOver,
-		rows,
-		cols,
-		getRandomFood,
-		score,
-		highScore,
-		isPaused,
-		updateOptimisticScore,
-		currentSpeed,
-		obstacles,
-	]);
-
-	// Show game menu if game hasn't started
 	if (!gameStarted) {
 		return <GameMenu onStartGame={startGame} highScore={optimisticScore} />;
 	}
 
-	// Main game render
 	return (
 		<div className='game-container'>
 			<div className='game-header'>
@@ -426,7 +468,6 @@ const App: FC = () => {
 					<div className='difficulty-display'>Difficulty: {difficulty}</div>
 				</div>
 				{isPaused && <div className='pause-overlay'>PAUSED</div>}
-				{isPending && <div className='loading-indicator'>Loading...</div>}
 			</div>
 
 			{gameOver ? (
@@ -434,7 +475,7 @@ const App: FC = () => {
 					<h3>Game Over 💀</h3>
 					<p>Final Score: {deferredScore}</p>
 					<div className='game-over-buttons'>
-						<button onClick={resetGame}>Play Again</button>
+						<button onClick={() => { resetGame(); startGameLoop(); }}>Play Again</button>
 						<button onClick={() => setGameStarted(false)}>Main Menu</button>
 					</div>
 				</div>
